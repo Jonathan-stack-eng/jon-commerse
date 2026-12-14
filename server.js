@@ -1,0 +1,115 @@
+import {createServer} from 'node:http'
+import {existsSync,readFileSync} from 'node:fs'
+import {resolve} from 'node:path'
+import {fileURLToPath} from 'node:url'
+import {openStore, integer, check, checkout, saveProduct, updateOrder, transitions} from './src/store.js'
+import {session,authenticate,cookie} from './src/auth.js'
+
+if(existsSync('.env')) process.loadEnvFile('.env')
+const env=process.env
+const config={
+  brand:env.JON_STORE_NAME||'Jon Commerse',author:env.JON_AUTHOR||'Jonathan Cabrera',
+  shipping:Number(env.JON_SHIPPING_CENTS??450),free:Number(env.JON_FREE_SHIPPING_CENTS??10000)
+}
+check(integer(config.shipping,0,1e7)&&integer(config.free,0,1e9),'Revisa las tarifas de envío')
+const database=env.JON_DATABASE||'jon.sqlite'
+const assets=new Map()
+for(const path of ['index.html','shop.js','shop.css',...Array.from({length:6},(_,i)=>'img/'+i+'.jpg')]){
+  const mime={html:'text/html',js:'text/javascript',css:'text/css',jpg:'image/jpeg'}[path.split('.').pop()]
+  assets.set(path==='index.html'?'/':'/'+path,{mime,data:readFileSync(new URL('./public/'+path,import.meta.url))})
+}
+export function createShop(db,origin=''){
+  if(origin)check(new URL(origin).origin===origin && origin.startsWith('https://'),'JON_ORIGIN debe ser un origen HTTPS')
+  const limits=new Map()
+  let pending=0
+  const server=createServer(async(req,res)=>{
+    res.setHeader('X-Content-Type-Options','nosniff')
+    res.setHeader('Content-Security-Policy',"default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'")
+    res.setHeader('Referrer-Policy','no-referrer')
+    res.setHeader('Cache-Control','no-store')
+    function send(data,code=200){
+      res.writeHead(code,{'Content-Type':'application/json; charset=utf-8'})
+      res.end(JSON.stringify(data))
+    }
+    try{
+      const expected=origin||'http://127.0.0.1:'+server.address().port
+      check(req.headers.host===new URL(expected).host,'Host inválido',403)
+      const path=req.url.split('?')[0]
+      const {method}=req
+      if(method==='GET'&&assets.has(path)){
+        const {mime,data}=assets.get(path)
+        res.setHeader('Content-Type',mime)
+        res.setHeader('Cache-Control',mime==='image/jpeg'?'public, max-age=86400':'no-cache')
+        return res.end(data)
+      }
+      const {key,user}=session(db,req)
+      const admin=user?.role==='admin'
+      if(method==='GET'&&path==='/api/v1/shop'){
+        const products=db.prepare('SELECT * FROM products'+(admin?'':' WHERE active=1')+' ORDER BY id').all()
+        return send({config,user:user||null,products,transitions:admin?transitions:null})
+      }
+      if(method==='GET'&&path==='/api/v1/orders'){
+        check(user,'Inicia sesión',401)
+        const sql='SELECT o.id,o.created,o.address,o.phone,o.items,o.shipping,o.total,o.status,u.name FROM orders o JOIN users u ON u.id=o.uid '
+        return send(db.prepare(sql+(admin?'':'WHERE o.uid=? ')+'ORDER BY o.id DESC').all(...(admin?[]:[user.id])).map(o=>({...o,items:JSON.parse(o.items)})))
+      }
+      check(method==='POST'&&req.headers.origin===expected,'Origen o método inválido',403)
+      check(req.headers['content-type']==='application/json','Se requiere JSON',415)
+      let raw=''
+      req.setEncoding('utf8')
+      for await(const chunk of req){
+        raw+=chunk
+        check(raw.length<=16384,'Solicitud demasiado grande',413)
+      }
+      let body
+      try{body=JSON.parse(raw)}catch{check(false,'JSON inválido')}
+      check(body&&typeof body==='object'&&!Array.isArray(body))
+      if(path==='/api/v1/login'||path==='/api/v1/register'){
+        const ip=req.socket.remoteAddress
+        const bucket=limits.get(ip)
+        if(!bucket||bucket.until<Date.now())limits.set(ip,{until:Date.now()+60000,count:0})
+        check(++limits.get(ip).count<=15 && pending<4,'Espera un minuto antes de reintentar',429)
+        pending++
+        try{
+          const token=await authenticate(db,body,path.endsWith('register'),key)
+          res.setHeader('Set-Cookie',cookie(token,!!origin))
+          return send({ok:true})
+        }finally{pending--}
+      }
+      if(path==='/api/v1/logout'){
+        db.prepare('DELETE FROM sessions WHERE token=?').run(key)
+        res.setHeader('Set-Cookie',cookie('',!!origin))
+        return send({ok:true})
+      }
+      check(user,'Inicia sesión',401)
+      if(path==='/api/v1/orders'){
+        check(!admin,'Usa una cuenta de cliente',403)
+        return send(checkout(db,user.id,body,config),201)
+      }
+      check(admin,'Acceso exclusivo de administración',403)
+      if(path==='/api/v1/admin/products')return send({id:saveProduct(db,body)})
+      if(path==='/api/v1/admin/orders')return send(updateOrder(db,body))
+      send({error:'Ruta desconocida'},404)
+    }catch(e){
+      if(!e.status)console.error('Error interno',e.code)
+      send({error:e.status?e.message:'Error interno'},e.status||500)
+    }
+  })
+  server.on('close',()=>db.close())
+  return server
+}
+if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
+  const db=openStore(database)
+  if(process.argv[2]==='admin'){
+    const email=process.argv[3]?.toLowerCase()
+    const row=db.prepare('SELECT id FROM users WHERE email=?').get(email||'')
+    check(row,'Registra la cuenta primero')
+    db.prepare('DELETE FROM sessions WHERE uid=?').run(row.id)
+    db.prepare("UPDATE users SET role='admin' WHERE id=?").run(row.id)
+    db.close()
+    console.log('Administrador habilitado. Inicia sesión de nuevo.')
+  }else{
+    const port=Number(env.JON_PORT||3035)
+    createShop(db,env.JON_ORIGIN).listen(port,'127.0.0.1',()=>console.log(config.brand,env.JON_ORIGIN||'http://127.0.0.1:'+port))
+  }
+}

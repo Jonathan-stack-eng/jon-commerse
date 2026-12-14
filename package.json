@@ -1,0 +1,9 @@
+{
+  "name": "jon-commerse",
+  "version": "1.0.0",
+  "author": "Jonathan Cabrera",
+  "private": true,
+  "type": "module",
+  "engines": {"node": ">=24"},
+  "scripts": {"start":"node server.js","test":"node --test"}
+}
