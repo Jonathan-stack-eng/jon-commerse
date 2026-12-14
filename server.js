@@ -1,3 +1,4 @@
+import {gateway,install,record,paymentService} from './src/payments.js'
 import {createServer} from 'node:http'
 import {existsSync,readFileSync} from 'node:fs'
 import {resolve} from 'node:path'
@@ -18,13 +19,15 @@ for(const path of ['index.html','shop.js','shop.css',...Array.from({length:6},(_
   const mime={html:'text/html',js:'text/javascript',css:'text/css',jpg:'image/jpeg'}[path.split('.').pop()]
   assets.set(path==='index.html'?'/':'/'+path,{mime,data:readFileSync(new URL('./public/'+path,import.meta.url))})
 }
-export function createShop(db,origin=''){
+export function createShop(db,origin='',call=gateway){
+  install(db)
+  const payments=paymentService(db,call)
   if(origin)check(new URL(origin).origin===origin && origin.startsWith('https://'),'JON_ORIGIN debe ser un origen HTTPS')
   const limits=new Map()
   let pending=0
   const server=createServer(async(req,res)=>{
     res.setHeader('X-Content-Type-Options','nosniff')
-    res.setHeader('Content-Security-Policy',"default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'")
+    res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self' https://bt-cdn-uat.yappycloud.com; connect-src 'self' https://*.yappycloud.com wss://*.yappycloud.com; img-src 'self' data: https://*.yappycloud.com; style-src 'self' 'unsafe-inline' https://*.yappycloud.com; frame-src https://*.yappycloud.com; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'")
     res.setHeader('Referrer-Policy','no-referrer')
     res.setHeader('Cache-Control','no-store')
     function send(data,code=200){
@@ -42,6 +45,10 @@ export function createShop(db,origin=''){
         res.setHeader('Cache-Control',mime==='image/jpeg'?'public, max-age=86400':'no-cache')
         return res.end(data)
       }
+      if(method==='GET'&&path==='/api/v1/yappy'){
+        return send(await payments.notify(Object.fromEntries(new URL(req.url,expected).searchParams)))
+      }
+      if(method==='GET'&&path==='/api/v1/methods')return send(await call('methods'))
       const {key,user}=session(db,req)
       const admin=user?.role==='admin'
       if(method==='GET'&&path==='/api/v1/shop'){
@@ -50,7 +57,7 @@ export function createShop(db,origin=''){
       }
       if(method==='GET'&&path==='/api/v1/orders'){
         check(user,'Inicia sesión',401)
-        const sql='SELECT o.id,o.created,o.address,o.phone,o.items,o.shipping,o.total,o.status,u.name FROM orders o JOIN users u ON u.id=o.uid '
+        const sql='SELECT o.id,o.created,o.address,o.phone,o.items,o.shipping,o.total,o.status,u.name,s.ref,s.method,s.state,s.remote FROM orders o JOIN users u ON u.id=o.uid LEFT JOIN sandbox s ON s.oid=o.id '
         return send(db.prepare(sql+(admin?'':'WHERE o.uid=? ')+'ORDER BY o.id DESC').all(...(admin?[]:[user.id])).map(o=>({...o,items:JSON.parse(o.items)})))
       }
       check(method==='POST'&&req.headers.origin===expected,'Origen o método inválido',403)
@@ -82,9 +89,15 @@ export function createShop(db,origin=''){
         return send({ok:true})
       }
       check(user,'Inicia sesión',401)
+      if(path==='/api/v1/payment')return send(await payments.processPayment(user,body))
       if(path==='/api/v1/orders'){
         check(!admin,'Usa una cuenta de cliente',403)
-        return send(checkout(db,user.id,body,config),201)
+        const trial=body.method!==undefined&&body.method!=='cash'
+        if(trial){
+          const {methods}=await call('methods')
+          check(['card','paypal','yappy'].includes(body.method)&&methods.includes(body.method),'Método de prueba no configurado',422)
+        }
+        return send(checkout(db,user.id,body,config,trial?record:null),201)
       }
       check(admin,'Acceso exclusivo de administración',403)
       if(path==='/api/v1/admin/products')return send({id:saveProduct(db,body)})

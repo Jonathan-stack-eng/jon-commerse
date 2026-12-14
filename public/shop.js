@@ -22,7 +22,7 @@ function modal(title,html){
   dialog.scrollTop=0
 }
 async function api(route,body){
-  const res=await fetch('/api/v1/'+route,{signal:AbortSignal.timeout(12000),...(body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})})
+  const res=await fetch('/api/v1/'+route,{signal:AbortSignal.timeout(18000),...(body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})})
   const data=await res.json()
   if(!res.ok)throw Object.assign(Error(data.error),{status:res.status})
   return data
@@ -91,7 +91,57 @@ function quote(){
   const shipping=subtotal>=state.config.free?0:state.config.shipping
   return {items,subtotal,shipping,total:subtotal+shipping}
 }
-function bag(){
+
+const labels={card:'Visa / Mastercard · PagueloFácil',paypal:'PayPal',yappy:'Yappy'}
+let methods=[],simulation=false
+async function loadMethods(){
+  try{
+    const info=await api('methods')
+    methods=info.methods
+    simulation=!!info.simulation
+  }catch{methods=[]}
+}
+function options(){
+  return `<label>Método de pago<select name="method"><option value="cash">Pago contra entrega</option>${Object.entries(labels).map(([key,label])=>`<option value="${key}" ${methods.includes(key)?'':'disabled'}>${label} · ${methods.includes(key)?simulation?'Simulación':'Sandbox':'Sin configurar'}</option>`).join('')}</select></label>
+    <small>Los pagos electrónicos son pruebas sin cobro ni envío. No introduzcas datos de tarjetas reales.</small>`
+}
+async function pay(ref,action='start',extra={}){
+  const r=await api('payment',{ref,action,...extra})
+  if(r.url){location.assign(r.url);return}
+  if(r.simulation){
+    modal('Simulación local',`<p>${esc(labels[r.method])} · ${money(r.total)}</p><p>No se enviarán datos a terceros ni se hará un cobro.</p>${button('approve','Simular aprobación',ref,'dark')} ${button('decline','Simular rechazo',ref)}`)
+    return
+  }
+  if(r.widget)return r.widget
+  return orders()
+}
+function yappy(ref){
+  modal('Yappy · Pruebas',`<label>Celular de prueba<input id="alias" inputmode="numeric" maxlength="8" placeholder="6XXXXXXX"></label><p>Confirma el pago con el botón de Yappy y consulta Mis pedidos.</p><btn-yappy theme="blue"></btn-yappy>`+button('orders','Mis pedidos'))
+  const widget=$('btn-yappy')
+  widget.addEventListener('eventClick',()=>run(async()=>{
+    const params=await pay(ref,'start',{alias:$('#alias').value.trim()})
+    if(params)widget.eventPayment(params)
+  }))
+  widget.addEventListener('eventSuccess',()=>run(orders))
+  widget.addEventListener('eventError',()=>$('#error').textContent='Consulta el estado en Mis pedidos.')
+  if(!customElements.get('btn-yappy')){
+    const script=document.createElement('script')
+    script.type='module'
+    script.src='https://bt-cdn-uat.yappycloud.com/v1/cdn/web-component-btn-yappy.js'
+    script.onerror=()=>$('#error').textContent='No se pudo cargar Yappy.'
+    document.head.append(script)
+  }
+}
+function trial(o){
+  const stateLabel={pending:'Pendiente',failed:'Rechazado',verified:'Aprobado'}[o.state]
+  const text=`<p>${esc(labels[o.method])} · ${stateLabel} · ${o.remote?.startsWith('local-')?'Simulación local':'Prueba'} · Sin entrega</p><p>Referencia ${esc(o.ref)}</p>`
+  if(o.state!=='pending')return text
+  if(admin())return text+(o.method==='card'&&o.remote&&!o.remote.startsWith('local-')?`<p>Enlace ${esc(o.remote)}</p>`+button('reconcile','Verificar en el panel y confirmar',o.ref):'')
+  if(!methods.includes(o.method))return text+'Servicio no disponible'
+  return text+button(o.method==='yappy'&&!simulation?'yappy':'pay','Continuar prueba',o.ref,'dark')
+}
+async function bag(){
+  await loadMethods()
   const {items,subtotal,shipping,total}=quote()
   let valid=true
   const lines=items.map(i=>{
@@ -100,14 +150,15 @@ function bag(){
     if(!available)valid=false
     return `<div class="line">${p?photo(p):''}<div>${esc(p?.name||'Artículo retirado')}<br>${available?money(i.unit*i.qty):'Sin existencias suficientes'}<div>${button('minus','−',i.id)} ${i.qty} ${button('plus','+',i.id)} ${button('remove','Quitar',i.id)}</div></div></div>`
   }).join('')
-  modal('Tu bolsa',!items.length?'<p>Tu bolsa está vacía.</p>':lines+`<p>Subtotal ${money(subtotal)} · Envío ${money(shipping)}</p><h3>Total ${money(total)}</h3>`+(valid?(state.user?`<form id="checkout"><label>Dirección de entrega<textarea name="address" required minlength="8" maxlength="300"></textarea></label><label>Teléfono<input name="phone" type="tel" minlength="7" maxlength="22" required></label><button class="dark">Confirmar · Pagar al recibir</button></form>`:button('login','Entra para continuar','','dark')):''))
+  modal('Tu bolsa',!items.length?'<p>Tu bolsa está vacía.</p>':lines+`<p>Subtotal ${money(subtotal)} · Envío ${money(shipping)}</p><h3>Total ${money(total)}</h3>`+(valid?(state.user?`<form id="checkout"><label>Dirección de entrega<textarea name="address" required minlength="8" maxlength="300"></textarea></label><label>Teléfono<input name="phone" type="tel" minlength="7" maxlength="22" required></label>${options()}<button class="dark">Continuar con el pedido</button></form>`:button('login','Entra para continuar','','dark')):''))
 }
 async function orders(){
+  await loadMethods()
   const data=await api('orders')
-  modal('Pedidos',data.map(o=>`<section class="order"><strong>#${o.id} · ${esc(o.status)} · ${money(o.total)}</strong><p>${o.created} UTC · ${esc(o.name)}</p>
+  modal('Pedidos',data.map(o=>`<section class="order"><strong>#${o.id} · ${o.ref?'Prueba':esc(o.status)} · ${money(o.total)}</strong><p>${o.created} UTC · ${esc(o.name)}</p>
   ${o.items.map(i=>`<div>${i.qty} × ${esc(i.name)} · ${money(i.unit*i.qty)}</div>`).join('')}
-  <p>Envío ${money(o.shipping)} · Pago contra entrega</p><p>${esc(o.address)} · ${esc(o.phone)}</p>
-  ${admin()?state.transitions[o.status].map(s=>button('status',s,o.id)).join(''):''}</section>`).join('')||'<p>Aún no hay pedidos.</p>')
+  <p>Envío ${money(o.shipping)} · ${o.ref?'Sin cobro real':'Pago contra entrega'}</p><p>${esc(o.address)} · ${esc(o.phone)}</p>
+  ${o.ref?trial(o):admin()?state.transitions[o.status].map(s=>button('status',s,o.id)).join(''):''}</section>`).join('')||'<p>Aún no hay pedidos.</p>')
 }
 function manage(){
   modal('Inventario',button('edit','Nuevo artículo',0,'dark')+state.products.map(p=>`<div class="row order"><span>${esc(p.name)} · ${p.active?p.stock:'Oculto'}</span>${button('edit','Editar',p.id)}</div>`).join(''))
@@ -136,6 +187,12 @@ async function act(b){
     case 'account':return modal(state.user.name,`<p>${esc(state.user.email)} · ${state.user.role}</p>`+button('logout','Cerrar sesión'))
     case 'logout':await api('logout',{});dialog.close();return refresh()
     case 'orders':return orders()
+    case 'pay':return pay(b.dataset.id)
+    case 'yappy':return yappy(b.dataset.id)
+    case 'approve':case 'decline':return pay(b.dataset.id,b.dataset.action)
+    case 'reconcile':
+      if(confirm('¿Verificaste en PagueloFácil sandbox la referencia, el importe y la aprobación de esta prueba?'))return pay(b.dataset.id,'reconcile')
+      return
     case 'manage':return manage()
     case 'edit':return editor(p)
     case 'status':
@@ -156,9 +213,16 @@ async function submit(form){
   const data=Object.fromEntries(new FormData(form))
   if(form.id==='checkout'){
     const key=cartKey+'-request'
-    const request=localStorage.getItem(key)||crypto.randomUUID()
+    const request=localStorage.getItem(key+'-method')===data.method&&localStorage.getItem(key)||crypto.randomUUID()
+    localStorage.setItem(key+'-method',data.method)
     localStorage.setItem(key,request)
     const result=await api('orders',{...quote(),...data,request})
+    if(result.ref){
+      localStorage.removeItem(key)
+      if(result.method==='yappy'&&!simulation)return yappy(result.ref)
+      modal('Pedido de prueba',button('orders','Mis pedidos'))
+      return pay(result.ref)
+    }
     cart={};save()
     modal('Pedido confirmado',`<p>Pedido #${result.id} · Paga ${money(result.total)} al recibir.</p>`+button('orders','Mis pedidos'))
     return refresh()
@@ -171,7 +235,8 @@ async function submit(form){
   await api(form.id,data)
   dialog.close()
   await refresh()
-  if(!admin()&&Object.keys(cart).length)bag()
+  if(new URLSearchParams(location.search).has('paypal'))return handleReturn()
+  if(!admin()&&Object.keys(cart).length)return bag()
 }
 async function run(task){
   if(busy)return
@@ -192,4 +257,15 @@ document.onclick=e=>{
   if(b)run(()=>act(b))
 }
 document.onsubmit=e=>{e.preventDefault();run(()=>submit(e.target))}
-run(refresh)
+async function handleReturn(){
+  const params=new URLSearchParams(location.search)
+  if(params.has('cancel')){
+    history.replaceState(null,'','/')
+    return notify('Prueba interrumpida. Puedes retomarla en Mis pedidos.')
+  }
+  if(!params.has('paypal'))return
+  if(!state.user)return auth(false)
+  await pay(params.get('paypal'),'capture',{token:params.get('token')})
+  history.replaceState(null,'','/')
+}
+run(async()=>{await refresh();await handleReturn()})

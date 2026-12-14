@@ -1,6 +1,6 @@
 # Jon Commerse
 
-**Jonathan Cabrera** · Tienda de tecnología con catálogo, control de inventario y pedidos contra entrega. Construida con JavaScript, Node.js 24 y SQLite.
+**Jonathan Cabrera** · Tienda de tecnología con catálogo, control de inventario y pedidos contra entrega y un entorno de pruebas de pagos electrónicos. Construida con JavaScript, Node.js 24 y SQLite.
 
 ![Pruebas](https://github.com/Jonathan-stack-eng/jon-commerse/actions/workflows/test.yml/badge.svg)
 
@@ -17,6 +17,15 @@ Desde la raíz del proyecto, con Node.js 24 instalado, ejecuta `node server.js` 
 3. Confirma la dirección y el teléfono. Consulta el estado en **Mis pedidos**.
 4. Para probar administración, registra una segunda cuenta que controles. En otra terminal, desde la misma carpeta, ejecuta `node server.js admin correo@example.com` sustituyendo el correo por el de esa cuenta. Vuelve a iniciar sesión.
 5. Abre **Administrar** para añadir artículos, seleccionar una de las seis fotos, cambiar descuentos, ajustar el inventario u ocultar artículos. En **Pedidos** prepara, envía, entrega o cancela una compra. La cancelación repone las unidades antes del envío.
+
+## Pagos electrónicos de prueba
+
+En la bolsa, inicia sesión para elegir entre pago contra entrega, Visa o Mastercard a través de PagueloFácil, PayPal y Yappy. Las opciones electrónicas requieren el servicio independiente privado Jon Payments. Sin él aparecen deshabilitadas. La tienda se puede ejecutar y probar por separado.
+
+- Configura JON_PAYMENTS_KEY con la misma clave aleatoria en ambos archivos .env. El servicio escucha solo en 127.0.0.1:3040. Inicia ambos procesos con Node.js 24, cada uno desde su carpeta.
+- En simulación local el comprador puede ensayar una aprobación o un rechazo sin conectarse a terceros. En modo sandbox, usa únicamente cuentas de prueba. La redirección de PayPal requiere captura verificada. Yappy requiere un dominio HTTPS registrado y una notificación firmada. Las tarjetas requieren conciliación manual en el panel sandbox de PagueloFácil.
+- Los pedidos electrónicos se etiquetan como pruebas, conservan el carrito y no modifican el inventario ni habilitan el envío. No recolectes números de tarjetas ni códigos de seguridad en la tienda.
+- GET /api/v1/methods informa los métodos disponibles. POST /api/v1/payment recibe una referencia y una acción. GET /api/v1/yappy recibe notificaciones del proveedor.
 
 ## Arquitectura
 
@@ -51,6 +60,6 @@ Ejecuta `node --test` para verificar las reglas de acceso, los descuentos, las c
 
 ## Alcance
 
-Demostración de portafolio en USD con pago contra entrega. No procesa tarjetas, impuestos ni envíos externos. Las tarifas son de ejemplo. El catálogo y los pedidos se cargan completos, pensados para una tienda pequeña.
+Demostración de portafolio en USD con pago contra entrega. No realiza cobros electrónicos reales, cálculos de impuestos ni envíos externos. Las tarifas son de ejemplo. El catálogo y los pedidos se cargan completos, pensados para una tienda pequeña.
 
 Antes de recibir datos reales, configura HTTPS con un proxy que preserve Host y define `JON_ORIGIN` con el origen público sin barra final. Revisa los límites de acceso en el proxy, las copias de seguridad de SQLite y la política de conservación de direcciones y teléfonos. La aplicación escucha en la interfaz local. No incluye recuperación de contraseña ni verificación de correo.

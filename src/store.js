@@ -48,12 +48,12 @@ export function transaction(db,work){
     return result
   }catch(error){db.exec('ROLLBACK');throw error}
 }
-export function checkout(db,uid,body,config){
+export function checkout(db,uid,body,config,saveTrial){
   const {items,request,total}=body
   check(typeof request==='string' && /^[a-f0-9-]{36}$/.test(request))
   return transaction(db,()=>{
-    const prior=db.prepare('SELECT id,total FROM orders WHERE uid=? AND request=?').get(uid,request)
-    if(prior)return prior
+    const prior=db.prepare('SELECT o.id,o.total,s.ref,s.method FROM orders o LEFT JOIN sandbox s ON s.oid=o.id WHERE o.uid=? AND o.request=?').get(uid,request)
+    if(prior)return prior.ref?prior:{id:prior.id,total:prior.total}
     const address=field(body.address,8,300), phone=field(body.phone,7,22)
     check(/^[+0-9 ()-]+$/.test(phone)&&phone.replace(/\D/g,'').length>=7,'Teléfono inválido')
     check(Array.isArray(items)&&items.length>0&&items.length<=50)
@@ -66,13 +66,17 @@ export function checkout(db,uid,body,config){
       check(p&&p.stock>=item.qty,'Existencias insuficientes. Revisa tu carrito.',409)
       const unit=Math.round(p.price*(100-p.discount)/100)
       check(item.unit===unit,'El precio cambió. Revisa el carrito.',409)
-      db.prepare('UPDATE products SET stock=stock-?,version=version+1 WHERE id=?').run(item.qty,p.id)
+      if(!saveTrial)db.prepare('UPDATE products SET stock=stock-?,version=version+1 WHERE id=?').run(item.qty,p.id)
       subtotal+=unit*item.qty
       return {id:p.id,name:p.name,unit,qty:item.qty}
     })
     const shipping=subtotal>=config.free?0:config.shipping
     check(subtotal+shipping===total,'El total cambió. Revisa tu carrito.',409)
     const id=db.prepare('INSERT INTO orders(uid,request,address,phone,items,shipping,total) VALUES(?,?,?,?,?,?,?)').run(uid,request,address,phone,JSON.stringify(lines),shipping,total).lastInsertRowid
+    if(saveTrial){
+      saveTrial(db,id,body.method)
+      return {id,total,...db.prepare('SELECT ref,method FROM sandbox WHERE oid=?').get(id)}
+    }
     return {id,total}
   })
 }
@@ -80,6 +84,7 @@ export const transitions={Pendiente:['Preparando','Cancelado'],Preparando:['Envi
 export function updateOrder(db,{id,status}){
   check(integer(id,1,1e9))
   return transaction(db,()=>{
+    check(!db.prepare('SELECT 1 FROM sandbox WHERE oid=?').get(id),'Los pedidos de prueba no generan envíos',409)
     const order=db.prepare('SELECT * FROM orders WHERE id=?').get(id)
     check(order&&transitions[order.status].includes(status),'Cambio de estado inválido',409)
     if(status==='Cancelado') for(const line of JSON.parse(order.items)){
