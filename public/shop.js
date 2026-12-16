@@ -15,7 +15,9 @@ const photo=p=>`<img width="508" height="508" src="/img/${p.image}.jpg" alt="${e
 const price=p=>`<strong>${money(unit(p))}</strong> ${p.discount?`<del>${money(p.price)}</del>`:''}`
 let state,cart={},category='',busy=false,timer,cartKey
 const admin=()=>state.user?.role==='admin'
-const product=id=>state.products.find(p=>p.id===id)
+let productsById = new Map()
+let activeProducts = []
+const product=id=>productsById.get(id)
 function notify(message){
   clearTimeout(timer)
   $('#toast').textContent=message
@@ -60,6 +62,10 @@ async function refresh(){
     localStorage.removeItem(cartKey)
   }
   state=next
+  productsById=new Map(state.products.map(p=>[p.id,p]))
+  activeProducts=state.products.filter(p=>p.active).map(p=>({
+    ...p, searchText:[p.name,p.category,p.description].join(' ').toLowerCase()
+  }))
   cartKey=key
   cart=readCart(key)
   const {config,products}=state
@@ -84,12 +90,12 @@ document.addEventListener('error',event=>{
   }
 },true)
 function grid(){
-  const all=state.products.filter(p=>p.active)
+  const all=activeProducts
   const choices=['Todos','Ofertas',...new Set(all.map(p=>p.category))]
   if(!choices.includes(category))category='Todos'
   $('#filters').innerHTML=choices.map((c,i)=>button('filter',c,i,c===category?'dark':'')).join('')
   const q=$('#query').value.toLowerCase().trim()
-  const list=all.filter(p=>(category==='Todos'||(category==='Ofertas'?p.discount:p.category===category))&&[p.name,p.category,p.description].join(' ').toLowerCase().includes(q))
+  const list=all.filter(p=>(category==='Todos'||(category==='Ofertas'?p.discount:p.category===category))&&p.searchText.includes(q))
   const sort=$('#sort').selectedIndex
   if(sort)list.sort((a,b)=>(unit(a)-unit(b))*(sort===1?1:-1))
   $('#grid').innerHTML=list.map(p=>`<article><button class="image" data-action="detail" data-id="${p.id}">${photo(p)}${p.discount?`<b>−${p.discount}%</b>`:''}</button><small>${esc(p.category)} · ${p.stock?p.stock+' disponibles':'Agotado'}</small><h3>${esc(p.name)}</h3><div class="row"><div>${price(p)}</div>${p.stock&&!admin()?button('add','Añadir +',p.id):button('detail','Ver',p.id)}</div></article>`).join('')||'<p>No hay artículos para esta búsqueda.</p>'

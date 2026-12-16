@@ -6,7 +6,7 @@ Tienda de tecnología con catálogo, descuentos, inventario transaccional, admin
 
 Desarrollé la tienda con JavaScript, Node.js y SQLite. El cliente compara productos y hace pedidos. El administrador gestiona precios, existencias y estados de entrega.
 
-![Portada de la tienda con los auriculares Orbit, descuento aplicado y filtros del catálogo](docs/vista.png)
+![Portada de la tienda con los auriculares Orbit, descuento aplicado y filtros del catálogo](.github/vista.png)
 
 ## Qué ocurre al confirmar una compra
 
