@@ -24,7 +24,17 @@ test('Jon Commerse',async t=>{
   const stock=()=>db.prepare('SELECT stock FROM products WHERE id=1').get().stock
   const order={request:randomUUID(),address:'Calle de prueba 123',phone:'61234567',items:[{id:1,qty:1,unit:10000}],total:10000}
   await t.test('Interfaz y recursos disponibles',async()=>{
-    for(const path of ['/','/shop.css','/shop.js','/img/0.jpg'])assert.equal((await fetch(origin+path)).status,200)
+    for(const path of ['/','/shop.css','/shop.js','/img/0.jpg']){
+      const response=await fetch(origin+path)
+      assert.equal(response.status,200)
+      assert.equal(response.headers.get('x-content-type-options'),'nosniff')
+      const bytes=Buffer.from(await response.arrayBuffer())
+      assert.ok(bytes.length>0)
+      if(path.endsWith('.jpg')){
+        assert.equal(response.headers.get('content-type'),'image/jpeg')
+        assert.equal(bytes.readUInt16BE(0),0xffd8)
+      }
+    }
   })
   await t.test('Registro sin privilegios y origen obligatorio',async()=>{
     assert.equal((await call('shop',null,client)).user.role,'cliente')
