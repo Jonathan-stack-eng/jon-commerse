@@ -1,12 +1,20 @@
 # Jon Commerse
 
-**Jonathan Cabrera** · Tienda de tecnología con catálogo, control de inventario y pedidos contra entrega y un entorno de pruebas de pagos electrónicos. Construida con JavaScript, Node.js 24 y SQLite.
+Tienda de tecnología con catálogo, descuentos, inventario transaccional, administración de pedidos y pagos de prueba.
 
 ![Pruebas](https://github.com/Jonathan-stack-eng/jon-commerse/actions/workflows/test.yml/badge.svg)
 
-| Auriculares Orbit | Teclado Forma | Altavoz Nube |
-| --- | --- | --- |
-| ![Auriculares](public/img/0.jpg) | ![Teclado](public/img/1.jpg) | ![Altavoz](public/img/2.jpg) |
+Desarrollé la tienda con JavaScript, Node.js y SQLite. El cliente compara productos y hace pedidos. El administrador gestiona precios, existencias y estados de entrega.
+
+![Portada de la tienda con los auriculares Orbit, descuento aplicado y filtros del catálogo](docs/vista.png)
+
+## Qué ocurre al confirmar una compra
+
+1. El [servidor](server.js) identifica al cliente y recibe la bolsa junto con una clave de reintento.
+2. El [módulo de inventario](src/store.js) comprueba los precios y descuenta el stock en una transacción. Si falta un artículo, revierte el pedido completo.
+3. El [módulo de pagos](src/payments.js) conecta la tienda con [Jon Payments](https://github.com/Jonathan-stack-eng/jon-payments). Las [pruebas de integración](test/payments.test.js) comprueban que las simulaciones quedan aisladas del inventario.
+
+La tienda admite pedidos contra entrega. Las integraciones electrónicas están preparadas para pruebas.
 
 ## Ejecutar en local
 
@@ -20,7 +28,7 @@ Desde la raíz del proyecto, con Node.js 24 instalado, ejecuta `node server.js` 
 
 ## Pagos electrónicos de prueba
 
-En la bolsa, inicia sesión para elegir entre pago contra entrega, Visa o Mastercard a través de PagueloFácil, PayPal y Yappy. Las opciones electrónicas requieren el servicio independiente privado Jon Payments. Sin él aparecen deshabilitadas. La tienda se puede ejecutar y probar por separado.
+En la bolsa, inicia sesión para elegir entre pago contra entrega, Visa o Mastercard a través de PagueloFácil, PayPal y Yappy. Las opciones electrónicas requieren el servicio independiente [Jon Payments](https://github.com/Jonathan-stack-eng/jon-payments). Sin él aparecen deshabilitadas. La tienda se puede ejecutar y probar por separado.
 
 - Configura JON_PAYMENTS_KEY con la misma clave aleatoria en ambos archivos .env. El servicio escucha solo en 127.0.0.1:3040. Inicia ambos procesos con Node.js 24, cada uno desde su carpeta.
 - En simulación local el comprador puede ensayar una aprobación o un rechazo sin conectarse a terceros. En modo sandbox, usa únicamente cuentas de prueba. La redirección de PayPal requiere captura verificada. Yappy requiere un dominio HTTPS registrado y una notificación firmada. Las tarjetas requieren conciliación manual en el panel sandbox de PagueloFácil.
@@ -63,3 +71,7 @@ Ejecuta `node --test` para verificar las reglas de acceso, los descuentos, las c
 Demostración de portafolio en USD con pago contra entrega. No realiza cobros electrónicos reales, cálculos de impuestos ni envíos externos. Las tarifas son de ejemplo. El catálogo y los pedidos se cargan completos, pensados para una tienda pequeña.
 
 Antes de recibir datos reales, configura HTTPS con un proxy que preserve Host y define `JON_ORIGIN` con el origen público sin barra final. Revisa los límites de acceso en el proxy, las copias de seguridad de SQLite y la política de conservación de direcciones y teléfonos. La aplicación escucha en la interfaz local. No incluye recuperación de contraseña ni verificación de correo.
+
+---
+
+[Jonathan Cabrera](https://github.com/Jonathan-stack-eng) · [LinkedIn](https://www.linkedin.com/in/jonathan-cabrera-16b753243/)
