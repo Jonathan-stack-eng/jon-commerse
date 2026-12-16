@@ -68,4 +68,10 @@ test('Jon Commerse',async t=>{
     await call('login',{...account,password:randomUUID()},'',401)
     assert.match(await call('login',account),/^jon=./)
   })
+  await t.test('La cuota de acceso por cuenta conserva el acceso de otras cuentas',async()=>{
+    const candidate={email:'limited@example.org',password:randomUUID()}
+    for(let i=0;i<6;i++)await call('login',candidate,'',401)
+    await call('login',{...candidate,email:' LIMITED@example.org '},'',429)
+    assert.match(await call('login',account),/^jon=./)
+  })
 })

@@ -1,6 +1,7 @@
 import {gateway,install,record,paymentService} from './src/payments.js'
 import {createServer} from 'node:http'
-import {existsSync,readFileSync} from 'node:fs'
+import {createReadStream,existsSync} from 'node:fs'
+import {pipeline} from 'node:stream/promises'
 import {resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {openStore, integer, check, checkout, saveProduct, updateOrder, transitions} from './src/store.js'
@@ -17,13 +18,19 @@ const database=env.JON_DATABASE||'jon.sqlite'
 const assets=new Map()
 for(const path of ['index.html','shop.js','shop.css',...Array.from({length:6},(_,i)=>'img/'+i+'.jpg')]){
   const mime={html:'text/html',js:'text/javascript',css:'text/css',jpg:'image/jpeg'}[path.split('.').pop()]
-  assets.set(path==='index.html'?'/':'/'+path,{mime,data:readFileSync(new URL('./public/'+path,import.meta.url))})
+  assets.set(path==='index.html'?'/':'/'+path,{mime,file:new URL('./public/'+path,import.meta.url)})
 }
 export function createShop(db,origin='',call=gateway){
   install(db)
   const payments=paymentService(db,call)
   if(origin)check(new URL(origin).origin===origin && origin.startsWith('https://'),'JON_ORIGIN debe ser un origen HTTPS')
-  const limits=new Map()
+  const clients=new Map(), accounts=new Map()
+  let resetAt=0
+  function takeAttempt(buckets,key,max){
+    const count=buckets.get(key)||0
+    check(count<max && (count>0 || buckets.size<2048),'Espera un minuto antes de reintentar',429)
+    buckets.set(key,count+1)
+  }
   let pending=0
   const server=createServer(async(req,res)=>{
     res.setHeader('X-Content-Type-Options','nosniff')
@@ -40,10 +47,11 @@ export function createShop(db,origin='',call=gateway){
       const path=req.url.split('?')[0]
       const {method}=req
       if(method==='GET'&&assets.has(path)){
-        const {mime,data}=assets.get(path)
+        const {mime,file}=assets.get(path)
         res.setHeader('Content-Type',mime)
         res.setHeader('Cache-Control',mime==='image/jpeg'?'public, max-age=86400':'no-cache')
-        return res.end(data)
+        await pipeline(createReadStream(file),res)
+        return
       }
       if(method==='GET'&&path==='/api/v1/yappy'){
         return send(await payments.notify(Object.fromEntries(new URL(req.url,expected).searchParams)))
@@ -72,10 +80,18 @@ export function createShop(db,origin='',call=gateway){
       try{body=JSON.parse(raw)}catch{check(false,'JSON inválido')}
       check(body&&typeof body==='object'&&!Array.isArray(body))
       if(path==='/api/v1/login'||path==='/api/v1/register'){
+        const now=Date.now()
+        if(now>=resetAt){
+          clients.clear()
+          accounts.clear()
+          resetAt=now+60000
+        }
         const ip=req.socket.remoteAddress
-        const bucket=limits.get(ip)
-        if(!bucket||bucket.until<Date.now())limits.set(ip,{until:Date.now()+60000,count:0})
-        check(++limits.get(ip).count<=15 && pending<4,'Espera un minuto antes de reintentar',429)
+        takeAttempt(clients,ip,15)
+        check(pending<2,'Espera un momento antes de reintentar',429)
+        const email=typeof body.email==='string'&&body.email.length<=200
+          ?body.email.trim().toLowerCase():''
+        if(email)takeAttempt(accounts,email,6)
         pending++
         try{
           const token=await authenticate(db,body,path.endsWith('register'),key)
@@ -104,6 +120,8 @@ export function createShop(db,origin='',call=gateway){
       if(path==='/api/v1/admin/orders')return send(updateOrder(db,body))
       send({error:'Ruta desconocida'},404)
     }catch(e){
+      if(res.destroyed||res.headersSent)return
+      if(e.status===429)res.setHeader('Retry-After','60')
       if(!e.status)console.error('Error interno',e.code)
       send({error:e.status?e.message:'Error interno'},e.status||500)
     }
