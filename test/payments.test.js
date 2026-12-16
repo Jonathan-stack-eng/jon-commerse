@@ -7,7 +7,7 @@ import {openStore} from '../src/store.js'
 test('Las pruebas de pago quedan aisladas de los pedidos y del inventario',async t=>{
   const db=openStore(':memory:')
   const calls=[]
-  const call=async(action,p)=>{
+  const call=async action=>{
     calls.push(action)
     if(action==='methods')return {methods:['card','paypal','yappy'],simulation:true}
     if(action==='start')return {simulation:true}

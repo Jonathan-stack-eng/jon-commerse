@@ -4,7 +4,7 @@ const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll
 const money=c=>'$'+(c/100).toFixed(2)
 const unit=p=>Math.round(p.price*(100-p.discount)/100)
 const button=(action,label,id='',cls='')=>`<button data-action="${action}" data-id="${id}" class="${cls}">${label}</button>`
-const photo=p=>`<img width="508" height="508" src="/img/${p.image}.jpg" alt="${esc(p.name)}" loading="lazy">`
+const photo=p=>`<img width="508" height="508" src="/img/${p.image}.jpg" alt="${esc(p.name)}" loading="lazy" decoding="async">`
 const price=p=>`<strong>${money(unit(p))}</strong> ${p.discount?`<del>${money(p.price)}</del>`:''}`
 let state,cart={},category='',busy=false,timer,cartKey
 const admin=()=>state.user?.role==='admin'
@@ -67,6 +67,15 @@ async function refresh(){
   $('#store').hidden=false
   grid()
 }
+document.addEventListener('error',event=>{
+  const image=event.target
+  if(image instanceof HTMLImageElement){
+    const placeholder=document.createElement('span')
+    placeholder.className='missing-photo'
+    placeholder.textContent='Imagen no disponible · '+image.alt
+    image.replaceWith(placeholder)
+  }
+},true)
 function grid(){
   const all=state.products.filter(p=>p.active)
   const choices=['Todos','Ofertas',...new Set(all.map(p=>p.category))]

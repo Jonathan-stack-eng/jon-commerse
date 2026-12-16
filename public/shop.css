@@ -53,3 +53,10 @@ label:has([type=checkbox]){display:block}
 @media(max-width:850px){#grid{grid-template-columns:repeat(2,minmax(0,1fr))}#hero img{object-fit:contain}.toolbar h2{width:100%}}
 @media(max-width:630px){#hero:not([hidden]){grid-template-columns:1fr}#hero img{grid-row:1;max-height:270px;background:#d5cbc2}#hero p{font-size:16px}#grid{grid-template-columns:1fr}.toolbar input{width:100%}nav{padding:15px 0}button{padding:10px 12px}#filters{gap:5px}#menu{max-width:100%}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+
+#grid article{padding:12px 12px 18px;border:1px solid var(--jon-line);border-radius:24px;background:white;box-shadow:0 6px 20px #30221708}
+#grid article :is(small,h3,.row){margin-inline:6px}
+#grid article:focus-within{outline:2px solid var(--jon-accent)}
+.image img{object-fit:contain;background:#f6f3ed}
+@media(max-width:630px){#hero img{height:240px;object-fit:contain}.toolbar input{min-width:0}#grid{gap:18px}}
+.missing-photo{display:grid;place-items:center;aspect-ratio:1;padding:18px;background:#ece6df;color:#554535}
