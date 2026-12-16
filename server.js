@@ -1,6 +1,6 @@
 import {gateway,install,record,paymentService} from './src/payments.js'
 import {createServer} from 'node:http'
-import {createReadStream,existsSync} from 'node:fs'
+import {readFileSync,statSync,createReadStream,existsSync} from 'node:fs'
 import {pipeline} from 'node:stream/promises'
 import {resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
@@ -22,6 +22,17 @@ const assets=new Map()
 for(const path of ['index.html','shop.js','shop.css',...Array.from({length:6},(_,i)=>'img/'+i+'.jpg')]){
   const mime={html:'text/html',js:'text/javascript',css:'text/css',jpg:'image/jpeg'}[path.split('.').pop()]
   assets.set(path==='index.html'?'/':'/'+path,{mime,file:new URL('./public/'+path,import.meta.url)})
+}
+// Mantener solo recursos públicos pequeños hasta el próximo reinicio.
+const cached = new Map();
+let remaining = 512 * 1024;
+for (const { file: filename, mime } of assets.values()) {
+  if (mime === "image/jpeg") continue;
+  const stat = statSync(filename, { throwIfNoEntry: false });
+  if (!stat?.isFile() || stat.size > Math.min(remaining, 256 * 1024)) continue;
+  const content = readFileSync(filename);
+  cached.set(filename, content);
+  remaining -= content.length;
 }
 export function createShop(db,origin='',call=gateway,security={}){
   const {turnstile=null,requireMfa=Boolean(origin),verifyRequest=fetch}=security
@@ -55,6 +66,8 @@ export function createShop(db,origin='',call=gateway,security={}){
         const {mime,file}=assets.get(path)
         res.setHeader('Content-Type',mime)
         res.setHeader('Cache-Control',mime==='image/jpeg'?'public, max-age=86400':'no-cache')
+        const content = cached.get(file);
+        if (content) return res.end(content);
         await pipeline(createReadStream(file),res)
         return
       }
