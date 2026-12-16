@@ -3,7 +3,14 @@ const dialog=$('dialog')
 const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'","&#39;")
 const money=c=>'$'+(c/100).toFixed(2)
 const unit=p=>Math.round(p.price*(100-p.discount)/100)
-const button=(action,label,id='',cls='')=>`<button data-action="${action}" data-id="${id}" class="${cls}">${label}</button>`
+function button(action,label,id='',cls=''){
+  const element=document.createElement('button')
+  element.dataset.action=action
+  element.dataset.id=id
+  element.className=cls
+  element.textContent=label
+  return element.outerHTML
+}
 const photo=p=>`<img width="508" height="508" src="/img/${p.image}.jpg" alt="${esc(p.name)}" loading="lazy" decoding="async">`
 const price=p=>`<strong>${money(unit(p))}</strong> ${p.discount?`<del>${money(p.price)}</del>`:''}`
 let state,cart={},category='',busy=false,timer,cartKey
@@ -29,7 +36,7 @@ async function api(route,body){
 }
 function menu(){
   const count=Object.values(cart).reduce((a,b)=>a+b,0)
-  $('#menu').innerHTML=(state.user?button('orders',admin()?'Pedidos':'Mis pedidos')+button('account',esc(state.user.name)):button('login','Entrar'))+
+  $('#menu').innerHTML=(state.user?button('orders',admin()?'Pedidos':'Mis pedidos')+button('account',state.user.name):button('login','Entrar'))+
     (admin()?button('manage','Administrar','','dark'):button('cart','Bolsa · '+count,'','dark'))
 }
 function save(){
@@ -80,7 +87,7 @@ function grid(){
   const all=state.products.filter(p=>p.active)
   const choices=['Todos','Ofertas',...new Set(all.map(p=>p.category))]
   if(!choices.includes(category))category='Todos'
-  $('#filters').innerHTML=choices.map((c,i)=>button('filter',esc(c),i,c===category?'dark':'')).join('')
+  $('#filters').innerHTML=choices.map((c,i)=>button('filter',c,i,c===category?'dark':'')).join('')
   const q=$('#query').value.toLowerCase().trim()
   const list=all.filter(p=>(category==='Todos'||(category==='Ofertas'?p.discount:p.category===category))&&[p.name,p.category,p.description].join(' ').toLowerCase().includes(q))
   const sort=$('#sort').selectedIndex
@@ -164,7 +171,7 @@ async function bag(){
 async function orders(){
   await loadMethods()
   const data=await api('orders')
-  modal('Pedidos',data.map(o=>`<section class="order"><strong>#${o.id} · ${o.ref?'Prueba':esc(o.status)} · ${money(o.total)}</strong><p>${o.created} UTC · ${esc(o.name)}</p>
+  modal('Pedidos',data.map(o=>`<section class="order"><strong>#${o.id} · ${o.ref?'Prueba':esc(o.status)} · ${money(o.total)}</strong><p>${esc(o.created)} UTC · ${esc(o.name)}</p>
   ${o.items.map(i=>`<div>${i.qty} × ${esc(i.name)} · ${money(i.unit*i.qty)}</div>`).join('')}
   <p>Envío ${money(o.shipping)} · ${o.ref?'Sin cobro real':'Pago contra entrega'}</p><p>${esc(o.address)} · ${esc(o.phone)}</p>
   ${o.ref?trial(o):admin()?state.transitions[o.status].map(s=>button('status',s,o.id)).join(''):''}</section>`).join('')||'<p>Aún no hay pedidos.</p>')
@@ -193,7 +200,7 @@ async function act(b){
     case 'detail':return modal(p.name,photo(p)+`<p>${esc(p.description)}</p><p>${price(p)} · ${p.stock} disponibles</p>`+(p.stock&&!admin()?button('add','Añadir a la bolsa',id,'dark'):''))
     case 'login':return auth(false)
     case 'register':return auth(true)
-    case 'account':return modal(state.user.name,`<p>${esc(state.user.email)} · ${state.user.role}</p>`+button('logout','Cerrar sesión'))
+    case 'account':return modal(state.user.name,`<p>${esc(state.user.email)} · ${esc(state.user.role)}</p>`+button('logout','Cerrar sesión'))
     case 'logout':await api('logout',{});dialog.close();return refresh()
     case 'orders':return orders()
     case 'pay':return pay(b.dataset.id)
