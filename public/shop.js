@@ -95,11 +95,41 @@ function grid(){
   $('#grid').innerHTML=list.map(p=>`<article><button class="image" data-action="detail" data-id="${p.id}">${photo(p)}${p.discount?`<b>−${p.discount}%</b>`:''}</button><small>${esc(p.category)} · ${p.stock?p.stock+' disponibles':'Agotado'}</small><h3>${esc(p.name)}</h3><div class="row"><div>${price(p)}</div>${p.stock&&!admin()?button('add','Añadir +',p.id):button('detail','Ver',p.id)}</div></article>`).join('')||'<p>No hay artículos para esta búsqueda.</p>'
 }
 $('#query').oninput=$('#sort').onchange=()=>state&&grid()
-function auth(register){
+let turnstileScript
+let challengeId
+dialog.addEventListener('close',()=>{
+  if(challengeId!==undefined)window.turnstile?.remove(challengeId)
+  challengeId=undefined
+})
+function loadTurnstile(){
+  if(window.turnstile)return Promise.resolve(window.turnstile)
+  if(!turnstileScript){
+    turnstileScript=new Promise((resolve,reject)=>{
+      const script=document.createElement('script')
+      script.src='https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'
+      script.onload=()=>resolve(window.turnstile)
+      script.onerror=()=>{script.remove();turnstileScript=null;reject(Error('No se pudo cargar la verificación de seguridad.'))}
+      document.head.append(script)
+    })
+  }
+  return turnstileScript
+}
+async function auth(register){
+  const action=register?'register':'login'
+  const sitekey=state?.turnstileSiteKey
+  if(challengeId!==undefined)window.turnstile?.remove(challengeId)
+  challengeId=undefined
   modal(register?'Crear cuenta':'Iniciar sesión',`<form id="${register?'register':'login'}">${register?'<label>Nombre<input name="name" required minlength="2" maxlength="60"></label>':''}
   <label>Correo<input type="email" name="email" autocomplete="email" required></label>
   <label>Contraseña<input name="password" type="password" minlength="12" maxlength="128" autocomplete="${register?'new':'current'}-password" required placeholder="Mínimo 12 caracteres"></label>
+  ${register?'':'<details><summary>Código de administración</summary><label>Código del autenticador<input name="otp" inputmode="numeric" autocomplete="one-time-code" maxlength="6"></label></details>'}
+  ${sitekey?'<div id="turnstile-widget"></div>':''}
   <button class="dark">${register?'Registrarme':'Entrar'}</button></form>${button(register?'login':'register',register?'Ya tengo cuenta':'Crear cuenta')}`)
+  if(sitekey){
+    const container=$('#turnstile-widget')
+    const widget=await loadTurnstile()
+    if(container.isConnected&&dialog.open)challengeId=widget.render(container,{sitekey,action})
+  }
 }
 function quote(){
   const items=Object.entries(cart).map(([id,qty])=>({id:+id,qty,unit:product(+id)?unit(product(+id)):0}))
@@ -248,7 +278,12 @@ async function submit(form){
     await api('admin/products',{...data,id,version:product(id)?.version,price:Math.round(Number(data.price)*100),stock:+data.stock,image:+data.image,discount:+data.discount,active:Number(!!data.active)})
     await refresh();return manage()
   }
-  await api(form.id,data)
+  try{
+    await api(form.id,data)
+  }catch(error){
+    if(challengeId!==undefined)window.turnstile?.reset(challengeId)
+    throw error
+  }
   dialog.close()
   await refresh()
   if(new URLSearchParams(location.search).has('paypal'))return handleReturn()

@@ -1,4 +1,4 @@
-# Jon Commerse
+# Órbita Store
 
 Tienda de tecnología con catálogo, descuentos, inventario transaccional, administración de pedidos y pagos de prueba.
 
@@ -75,3 +75,18 @@ Antes de recibir datos reales, configura HTTPS con un proxy que preserve Host y 
 ---
 
 [Jonathan Cabrera](https://github.com/Jonathan-stack-eng) · [LinkedIn](https://www.linkedin.com/in/jonathan-cabrera-16b753243/)
+
+### Seguridad del acceso
+
+Configura un widget de Cloudflare Turnstile en el hostname de la tienda. Define
+JON_TURNSTILE_SITE_KEY, JON_TURNSTILE_SECRET y JON_TURNSTILE_HOST en el archivo
+local .env. El servidor verifica el token, su acción y su hostname. Guarda
+la clave secreta fuera de GitHub.
+
+Cada administrador vincula su autenticador desde una terminal privada con
+`node server.js admin-mfa correo@example.com`. Importa el enlace en el
+autenticador, confirma el código y espera el siguiente para iniciar sesión.
+La activación revoca las sesiones previas. El operador con acceso local
+puede repetir el comando si el administrador pierde el autenticador.
+JON_ORIGIN exige MFA para administradores. Para exigirlo también en local,
+activa JON_REQUIRE_ADMIN_MFA=1 después de registrar el autenticador.

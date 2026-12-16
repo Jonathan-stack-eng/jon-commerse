@@ -6,11 +6,14 @@ import {resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {openStore, integer, check, checkout, saveProduct, updateOrder, transitions} from './src/store.js'
 import {session,authenticate,cookie} from './src/auth.js'
+import {turnstileConfig,verifyTurnstile} from './src/turnstile.js'
+import {enrollmentUri,enroll,newSecret} from './src/mfa.js'
+import {createInterface} from 'node:readline/promises'
 
 if(existsSync('.env')) process.loadEnvFile('.env')
 const env=process.env
 const config={
-  brand:env.JON_STORE_NAME||'Jon Commerse',author:env.JON_AUTHOR||'Jonathan Cabrera',
+  brand:env.JON_STORE_NAME||'Órbita Store',author:env.JON_AUTHOR||'Jonathan Cabrera',
   shipping:Number(env.JON_SHIPPING_CENTS??450),free:Number(env.JON_FREE_SHIPPING_CENTS??10000)
 }
 check(integer(config.shipping,0,1e7)&&integer(config.free,0,1e9),'Revisa las tarifas de envío')
@@ -20,7 +23,9 @@ for(const path of ['index.html','shop.js','shop.css',...Array.from({length:6},(_
   const mime={html:'text/html',js:'text/javascript',css:'text/css',jpg:'image/jpeg'}[path.split('.').pop()]
   assets.set(path==='index.html'?'/':'/'+path,{mime,file:new URL('./public/'+path,import.meta.url)})
 }
-export function createShop(db,origin='',call=gateway){
+export function createShop(db,origin='',call=gateway,security={}){
+  const {turnstile=null,requireMfa=Boolean(origin),verifyRequest=fetch}=security
+  const challenge=turnstile?' https://challenges.cloudflare.com':''
   install(db)
   const payments=paymentService(db,call)
   if(origin)check(new URL(origin).origin===origin && origin.startsWith('https://'),'JON_ORIGIN debe ser un origen HTTPS')
@@ -34,7 +39,7 @@ export function createShop(db,origin='',call=gateway){
   let pending=0
   const server=createServer(async(req,res)=>{
     res.setHeader('X-Content-Type-Options','nosniff')
-    res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self' https://bt-cdn-uat.yappycloud.com; connect-src 'self' https://*.yappycloud.com wss://*.yappycloud.com; img-src 'self' data: https://*.yappycloud.com; style-src 'self' 'unsafe-inline' https://*.yappycloud.com; frame-src https://*.yappycloud.com; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'")
+    res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self' https://bt-cdn-uat.yappycloud.com"+challenge+"; connect-src 'self' https://*.yappycloud.com wss://*.yappycloud.com; img-src 'self' data: https://*.yappycloud.com; style-src 'self' 'unsafe-inline' https://*.yappycloud.com; frame-src https://*.yappycloud.com"+challenge+"; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'")
     res.setHeader('Referrer-Policy','no-referrer')
     res.setHeader('Cache-Control','no-store')
     function send(data,code=200){
@@ -57,11 +62,11 @@ export function createShop(db,origin='',call=gateway){
         return send(await payments.notify(Object.fromEntries(new URL(req.url,expected).searchParams)))
       }
       if(method==='GET'&&path==='/api/v1/methods')return send(await call('methods'))
-      const {key,user}=session(db,req)
+      const {key,user}=session(db,req,requireMfa)
       const admin=user?.role==='admin'
       if(method==='GET'&&path==='/api/v1/shop'){
         const products=db.prepare('SELECT * FROM products'+(admin?'':' WHERE active=1')+' ORDER BY id').all()
-        return send({config,user:user||null,products,transitions:admin?transitions:null})
+        return send({config,user:user||null,products,transitions:admin?transitions:null,turnstileSiteKey:turnstile?.siteKey||null})
       }
       if(method==='GET'&&path==='/api/v1/orders'){
         check(user,'Inicia sesión',401)
@@ -91,10 +96,12 @@ export function createShop(db,origin='',call=gateway){
         check(pending<2,'Espera un momento antes de reintentar',429)
         const email=typeof body.email==='string'&&body.email.length<=200
           ?body.email.trim().toLowerCase():''
-        if(email)takeAttempt(accounts,email,6)
         pending++
         try{
-          const token=await authenticate(db,body,path.endsWith('register'),key)
+          const action=path.endsWith('register')?'register':'login'
+          await verifyTurnstile(turnstile,body['cf-turnstile-response'],action,verifyRequest)
+          if(email)takeAttempt(accounts,email,6)
+          const token=await authenticate(db,body,action==='register',key,requireMfa)
           res.setHeader('Set-Cookie',cookie(token,!!origin))
           return send({ok:true})
         }finally{pending--}
@@ -131,7 +138,21 @@ export function createShop(db,origin='',call=gateway){
 }
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
   const db=openStore(database)
-  if(process.argv[2]==='admin'){
+  if(process.argv[2]==='admin-mfa'){
+    check(process.stdin.isTTY&&process.stdout.isTTY,'Configura MFA desde una terminal privada.')
+    const email=process.argv[3]?.trim().toLowerCase()||''
+    const row=db.prepare("SELECT id FROM users WHERE email=? AND role='admin'").get(email)
+    check(row,'Configura primero la cuenta de administración.')
+    const secret=newSecret()
+    console.log('Importa este enlace en tu autenticador. No lo compartas:')
+    console.log(enrollmentUri(email,secret))
+    const prompt=createInterface({input:process.stdin,output:process.stdout})
+    try{
+      const code=(await prompt.question('Código actual de seis dígitos: ')).trim()
+      enroll(db,row.id,secret,code)
+      console.log('Autenticador activado. Espera el siguiente código antes de iniciar sesión.')
+    }finally{prompt.close();db.close()}
+  }else if(process.argv[2]==='admin'){
     const email=process.argv[3]?.toLowerCase()
     const row=db.prepare('SELECT id FROM users WHERE email=?').get(email||'')
     check(row,'Registra la cuenta primero')
@@ -141,6 +162,9 @@ if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
     console.log('Administrador habilitado. Inicia sesión de nuevo.')
   }else{
     const port=Number(env.JON_PORT||3035)
-    createShop(db,env.JON_ORIGIN).listen(port,'127.0.0.1',()=>console.log(config.brand,env.JON_ORIGIN||'http://127.0.0.1:'+port))
+    createShop(db,env.JON_ORIGIN,gateway,{
+      turnstile:turnstileConfig(env),
+      requireMfa:Boolean(env.JON_ORIGIN)||env.JON_REQUIRE_ADMIN_MFA==='1'
+    }).listen(port,'127.0.0.1',()=>console.log(config.brand,env.JON_ORIGIN||'http://127.0.0.1:'+port))
   }
 }

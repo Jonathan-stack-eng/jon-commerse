@@ -21,6 +21,7 @@ export function openStore(path){
   db.exec(`PRAGMA journal_mode=WAL; PRAGMA busy_timeout=3000; PRAGMA foreign_keys=ON;
     CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY,name TEXT,email TEXT UNIQUE,hash TEXT,role TEXT DEFAULT 'cliente');
     CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY,uid INTEGER REFERENCES users,expires INTEGER);
+    CREATE TABLE IF NOT EXISTS admin_mfa(uid INTEGER PRIMARY KEY REFERENCES users,secret BLOB NOT NULL,last_step INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS products(id INTEGER PRIMARY KEY,name TEXT,category TEXT,description TEXT,
       price INTEGER,discount INTEGER,stock INTEGER CHECK(stock>=0),image INTEGER,active INTEGER DEFAULT 1,version INTEGER DEFAULT 1);
     CREATE TABLE IF NOT EXISTS orders(id INTEGER PRIMARY KEY,uid INTEGER REFERENCES users,request TEXT,
