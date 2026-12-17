@@ -70,7 +70,7 @@ async function refresh(){
   cart=readCart(key)
   const {config,products}=state
   document.title=$('#brand').textContent=config.brand
-  $('#promo').textContent='Envío gratis desde '+money(config.free)+'   ·   Pago contra entrega'
+  $('#promo').textContent=config.cloud?'Demostración · Solo datos ficticios, sin envíos ni cobros':'Envío gratis desde '+money(config.free)+'   ·   Pago contra entrega'
   $('#author').textContent=config.brand+'   /   Diseño y desarrollo por '+config.author
   menu()
   const p=products.find(p=>p.active&&p.stock&&p.discount)||products.find(p=>p.active&&p.stock)
@@ -154,14 +154,14 @@ async function loadMethods(){
   }catch{methods=[]}
 }
 function options(){
-  return `<label>Método de pago<select name="method"><option value="cash">Pago contra entrega</option>${Object.entries(labels).map(([key,label])=>`<option value="${key}" ${methods.includes(key)?'':'disabled'}>${label} · ${methods.includes(key)?simulation?'Simulación':'Sandbox':'Sin configurar'}</option>`).join('')}</select></label>
+  return `<label>Método de pago<select name="method">${state.config.cloud?"":'<option value="cash">Pago contra entrega</option>'}${Object.entries(labels).map(([key,label])=>`<option value="${key}" ${methods.includes(key)?'':'disabled'}>${label} · ${methods.includes(key)?simulation?'Simulación':'Sandbox':'Sin configurar'}</option>`).join('')}</select></label>
     <small>Los pagos electrónicos son pruebas sin cobro ni envío. No introduzcas datos de tarjetas reales.</small>`
 }
 async function pay(ref,action='start',extra={}){
   const r=await api('payment',{ref,action,...extra})
   if(r.url){location.assign(r.url);return}
   if(r.simulation){
-    modal('Simulación local',`<p>${esc(labels[r.method])} · ${money(r.total)}</p><p>No se enviarán datos a terceros ni se hará un cobro.</p>${button('approve','Simular aprobación',ref,'dark')} ${button('decline','Simular rechazo',ref)}`)
+    modal('Simulación',`<p>${esc(labels[r.method])} · ${money(r.total)}</p><p>No se enviarán datos a terceros ni se hará un cobro.</p>${button('approve','Simular aprobación',ref,'dark')} ${button('decline','Simular rechazo',ref)}`)
     return
   }
   if(r.widget)return r.widget
@@ -186,7 +186,7 @@ function yappy(ref){
 }
 function trial(o){
   const stateLabel={pending:'Pendiente',failed:'Rechazado',verified:'Aprobado'}[o.state]
-  const text=`<p>${esc(labels[o.method])} · ${stateLabel} · ${o.remote?.startsWith('local-')?'Simulación local':'Prueba'} · Sin entrega</p><p>Referencia ${esc(o.ref)}</p>`
+  const text=`<p>${esc(labels[o.method])} · ${stateLabel} · ${o.remote?.startsWith('local-')?'Simulación':'Prueba'} · Sin entrega</p><p>Referencia ${esc(o.ref)}</p>`
   if(o.state!=='pending')return text
   if(admin())return text+(o.method==='card'&&o.remote&&!o.remote.startsWith('local-')?`<p>Enlace ${esc(o.remote)}</p>`+button('reconcile','Verificar en el panel y confirmar',o.ref):'')
   if(!methods.includes(o.method))return text+'Servicio no disponible'
@@ -202,7 +202,7 @@ async function bag(){
     if(!available)valid=false
     return `<div class="line">${p?photo(p):''}<div>${esc(p?.name||'Artículo retirado')}<br>${available?money(i.unit*i.qty):'Sin existencias suficientes'}<div>${button('minus','−',i.id)} ${i.qty} ${button('plus','+',i.id)} ${button('remove','Quitar',i.id)}</div></div></div>`
   }).join('')
-  modal('Tu bolsa',!items.length?'<p>Tu bolsa está vacía.</p>':lines+`<p>Subtotal ${money(subtotal)} · Envío ${money(shipping)}</p><h3>Total ${money(total)}</h3>`+(valid?(state.user?`<form id="checkout"><label>Dirección de entrega<textarea name="address" required minlength="8" maxlength="300"></textarea></label><label>Teléfono<input name="phone" type="tel" minlength="7" maxlength="22" required></label>${options()}<button class="dark">Continuar con el pedido</button></form>`:button('login','Entra para continuar','','dark')):''))
+  modal('Tu bolsa',!items.length?'<p>Tu bolsa está vacía.</p>':lines+`<p>Subtotal ${money(subtotal)} · Envío ${money(shipping)}</p><h3>Total ${money(total)}</h3>`+(valid?(state.user?`<form id="checkout">${state.config.cloud?"<p>Pedido de demostración sin envío.</p>":`<label>Dirección de entrega<textarea name="address" required minlength="8" maxlength="300"></textarea></label><label>Teléfono<input name="phone" type="tel" minlength="7" maxlength="22" required></label>`}${options()}<button class="dark">Continuar con el pedido</button></form>`:button('login','Entra para continuar','','dark')):''))
 }
 async function orders(){
   await loadMethods()
@@ -285,6 +285,13 @@ async function submit(form){
     await refresh();return manage()
   }
   try{
+    if(state.config.cloud && (form.id==='register'||form.id==='login')){
+      const bytes=new TextEncoder()
+      const key=await crypto.subtle.importKey('raw',bytes.encode(data.password),'PBKDF2',false,['deriveBits'])
+      const salt=bytes.encode(location.origin+'|'+data.email.trim().toLowerCase())
+      const bits=await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',iterations:600000,salt},key,256)
+      data.password=Array.from(new Uint8Array(bits),b=>b.toString(16).padStart(2,'0')).join('')
+    }
     await api(form.id,data)
   }catch(error){
     if(challengeId!==undefined)window.turnstile?.reset(challengeId)

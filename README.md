@@ -1,5 +1,9 @@
 # Órbita Store
 
+[Probar Órbita Store](https://orbita-store.jon-contabilidad.workers.dev/) · Entorno de demostración para clientes. Registra una cuenta de prueba con datos ficticios. Los pedidos no generan cargos, entregas ni descuentos de inventario. La administración sigue en el servidor local.
+
+La versión HTTPS usa un Durable Object SQLite independiente. Publica primero Pulso Pagos y configura un secreto aleatorio PEPPER en Cloudflare antes de habilitar registros. Conserva ese secreto al desplegar con wrangler deploy --keep-vars. La conexión con Pulso usa un service binding.
+
 Tienda de tecnología con catálogo, descuentos, inventario transaccional, administración de pedidos y pagos de prueba.
 
 ![Pruebas](https://github.com/Jonathan-stack-eng/jon-commerse/actions/workflows/test.yml/badge.svg)

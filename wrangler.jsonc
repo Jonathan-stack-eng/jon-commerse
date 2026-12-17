@@ -1,0 +1,57 @@
+{
+  "name": "orbita-store",
+  "main": "worker.js",
+  "compatibility_date": "2026-06-01",
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": {
+    "directory": "public",
+    "binding": "ASSETS",
+    "run_worker_first": [
+      "/api/*"
+    ]
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "DATA",
+        "class_name": "Shop"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": [
+        "Shop"
+      ]
+    }
+  ],
+  "ratelimits": [
+    {
+      "name": "LIMIT",
+      "namespace_id": "4035",
+      "simple": {
+        "limit": 20,
+        "period": 60
+      }
+    },
+    {
+      "name": "ACCOUNTS",
+      "namespace_id": "4036",
+      "simple": {
+        "limit": 6,
+        "period": 60
+      }
+    }
+  ],
+  "services": [
+    {
+      "binding": "PULSO",
+      "service": "pulso-pagos"
+    }
+  ]
+}

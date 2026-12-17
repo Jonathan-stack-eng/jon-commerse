@@ -1,5 +1,5 @@
 import {randomBytes} from 'node:crypto'
-import {check} from './store.js'
+import {check} from './rules.js'
 
 export async function gateway(action,params={}){
   const key=process.env.JON_PAYMENTS_KEY
